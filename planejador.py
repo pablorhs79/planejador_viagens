@@ -33,6 +33,7 @@ def load_data():
             with open(SAVE_FILE, "r") as f:
                 data = json.load(f)
                 
+                # Garante que cada rota possua um identificador único
                 if "routes" in data:
                     for route in data["routes"]:
                         if "id" not in route:
@@ -40,25 +41,20 @@ def load_data():
                         if "custom_map_url" not in route:
                             route["custom_map_url"] = ""
                 
-                # Migração de dados de abastecimento antigos
-                if "refuels" in data:
-                    migrated_refuels = {}
-                    for k, v in data["refuels"].items():
-                        if isinstance(v, bool):
-                            migrated_refuels[k] = {
-                                "active": v,
-                                "type": "comum",
-                                "price": 5.80,
-                                "liters": 0.0
-                            }
-                        else:
-                            migrated_refuels[k] = v
-                    data["refuels"] = migrated_refuels
-                
+                # Inicializa estrutura do abastecimento inicial de partida se ausente
+                if "init_refuel" not in data:
+                    data["init_refuel"] = {
+                        "liters": 0.0,
+                        "type": "comum",
+                        "price": 5.80,
+                        "completed": True,
+                        "final_level": 49.0
+                    }
                 return data
         except:
             pass
     
+    # Caso não exista arquivo salvo, inicializa dados padrão
     default_routes_with_id = [
         {**route, 'id': str(uuid.uuid4()), 'custom_map_url': ''} for route in INITIAL_ROUTES
     ]
@@ -66,8 +62,13 @@ def load_data():
         "refuels": {}, 
         "row_cons": {}, 
         "routes": default_routes_with_id,
-        "initial_tank_pre": {"liters": 10.0, "type": "comum", "price": 5.80},
-        "initial_refuel": {"active": False, "type": "comum", "price": 5.80, "liters": 0.0}
+        "init_refuel": {
+            "liters": 0.0,
+            "type": "comum",
+            "price": 5.80,
+            "completed": True,
+            "final_level": 49.0
+        }
     }
 
 def save_data():
@@ -76,15 +77,16 @@ def save_data():
         "refuels": st.session_state.refuels,
         "row_cons": st.session_state.row_cons,
         "routes": st.session_state.routes,
-        "initial_tank_pre": st.session_state.initial_tank_pre,
-        "initial_refuel": st.session_state.initial_refuel
+        "init_refuel": st.session_state.init_refuel
     }
     with open(SAVE_FILE, "w") as f:
         json.dump(data, f)
     st.success("Simulação guardada com sucesso!")
 
+# --- CALLBACKS DE ALTERAÇÃO DE ESTADO (PREVINEM EXCEÇÕES) ---
+
 def handle_action_change(idx, r_id):
-    """Callback seguro disparado antes da renderização para tratar a adição de trajetos."""
+    """Callback seguro para tratar a adição de trajetos antes de renderizar a tela."""
     action_key = f"action_{r_id}"
     selected_action = st.session_state.get(action_key, "👁️ Visualizar")
     
@@ -102,7 +104,7 @@ def handle_action_change(idx, r_id):
         st.session_state[action_key] = "👁️ Visualizar"
 
 def save_route_changes(idx, r_id):
-    """Callback seguro disparado para gravar modificações de trajeto e reverter modo."""
+    """Callback seguro para gravar modificações do trajeto."""
     orig_key = f"edit_orig_{r_id}"
     dest_key = f"edit_dest_{r_id}"
     dist_key = f"edit_dist_{r_id}"
@@ -119,15 +121,27 @@ def save_route_changes(idx, r_id):
         
     st.session_state[f"action_{r_id}"] = "👁️ Visualizar"
 
+def fill_tank_callback(route_id, space):
+    """Callback seguro para o botão de completar o tanque em paradas intermediárias."""
+    st.session_state[f"liters_{route_id}"] = round(space, 1)
+
+def fill_initial_tank_callback(space):
+    """Callback seguro para o botão de completar o tanque de partida."""
+    st.session_state["init_ref_liters"] = round(space, 1)
+
+
+# --- INICIALIZAÇÃO DOS ESTADOS ---
 saved = load_data()
 if 'refuels' not in st.session_state: st.session_state.refuels = saved.get("refuels", {})
 if 'row_cons' not in st.session_state: st.session_state.row_cons = saved.get("row_cons", {})
 if 'routes' not in st.session_state: st.session_state.routes = saved.get("routes", [])
-if 'initial_tank_pre' not in st.session_state: st.session_state.initial_tank_pre = saved.get("initial_tank_pre", {"liters": 10.0, "type": "comum", "price": 5.80})
-if 'initial_refuel' not in st.session_state: st.session_state.initial_refuel = saved.get("initial_refuel", {"active": False, "type": "comum", "price": 5.80, "liters": 0.0})
+if 'init_refuel' not in st.session_state: st.session_state.init_refuel = saved.get("init_refuel", {
+    "liters": 0.0, "type": "comum", "price": 5.80, "completed": True, "final_level": 49.0
+})
 
 st.title("🚗 Planejador de Viagem - Férias 2026")
 
+# Painel Superior de Ações
 col1, col2 = st.columns(2)
 with col1:
     if st.button("💾 Guardar Simulação"): 
@@ -137,10 +151,11 @@ with col2:
         st.session_state.routes = [{**route, 'id': str(uuid.uuid4()), 'custom_map_url': ''} for route in INITIAL_ROUTES]
         st.session_state.row_cons = {}
         st.session_state.refuels = {}
-        st.session_state.initial_tank_pre = {"liters": 10.0, "type": "comum", "price": 5.80}
-        st.session_state.initial_refuel = {"active": False, "type": "comum", "price": 5.80, "liters": 0.0}
+        st.session_state.init_refuel = {
+            "liters": 0.0, "type": "comum", "price": 5.80, "completed": True, "final_level": 49.0
+        }
         
-        keys_to_clear = [k for k in st.session_state.keys() if k.startswith("action_")]
+        keys_to_clear = [k for k in st.session_state.keys() if k.startswith("action_") or k.startswith("init_")]
         for k in keys_to_clear:
             del st.session_state[k]
             
@@ -148,95 +163,81 @@ with col2:
 
 st.markdown("---")
 
-st.subheader("⛽ Partida em Olinda/PE (Configuração de Combustível Inicial)")
+# Seção de Partida Inteligente (Dedução Reversa)
+st.subheader("⛽ Abastecimento de Partida (Olinda/PE)")
+st.info("💡 Insira quanto combustível você colocou na partida. O sistema calculará de forma reversa o combustível que você já tinha no tanque!")
 
-col_pre, col_refuel = st.columns(2)
+partida_col1, partida_col2, partida_col3, partida_col4 = st.columns(4)
 
-with col_pre:
-    st.markdown("##### 1. Combustível que já estava no Tanque")
-    pre_liters = st.number_input(
-        "Quantidade Existente no Tanque (L):",
-        min_value=0.0,
+# Quantidade Abastecida na bomba
+init_liters = partida_col1.number_input(
+    "Quantidade Abastecida (L)",
+    min_value=0.0,
+    max_value=TANK_CAPACITY,
+    value=float(st.session_state.init_refuel.get("liters", 0.0)),
+    step=0.1,
+    key="init_ref_liters"
+)
+
+# Tipo de combustível e Preço pago
+init_type = partida_col2.selectbox(
+    "Combustível de Partida",
+    ["comum", "aditivada", "podium"],
+    index=["comum", "aditivada", "podium"].index(st.session_state.init_refuel.get("type", "comum")),
+    key="init_ref_type",
+    format_func=lambda x: {"comum": "⛽ Gasolina Comum", "aditivada": "✨ Gasolina Aditivada", "podium": "🏎️ Gasolina Podium"}[x]
+)
+
+init_price = partida_col3.number_input(
+    "Preço por Litro (R$)",
+    min_value=0.0,
+    value=float(st.session_state.init_refuel.get("price", 5.80)),
+    step=0.01,
+    key="init_ref_price"
+)
+
+# Estado final do tanque após o abastecimento
+init_completed = partida_col4.checkbox(
+    "Completou o Tanque (49L)?",
+    value=bool(st.session_state.init_refuel.get("completed", True)),
+    key="init_ref_completed"
+)
+
+# Se não completou, permite definir o nível final alcançado
+if not init_completed:
+    init_final_level = partida_col4.number_input(
+        "Nível Final do Tanque (L)",
+        min_value=init_liters,
         max_value=TANK_CAPACITY,
-        value=float(st.session_state.initial_tank_pre.get("liters", 10.0)),
+        value=float(st.session_state.init_refuel.get("final_level", 49.0)),
         step=1.0,
-        key="pre_liters_input",
-        help="Quantidade de combustível que o veículo já possui guardado."
+        key="init_ref_final_level"
     )
-    pre_type = st.selectbox(
-        "Tipo de Combustível Existente:",
-        ["comum", "aditivada", "podium"],
-        index=["comum", "aditivada", "podium"].index(st.session_state.initial_tank_pre.get("type", "comum")),
-        key="pre_type_input",
-        format_func=lambda x: {"comum": "⛽ Gasolina Comum", "aditivada": "✨ Gasolina Aditivada", "podium": "🏎️ Gasolina Podium"}[x]
-    )
-    pre_price = st.number_input(
-        "Preço estimado pago por Litro (R$):",
-        min_value=0.0,
-        value=float(st.session_state.initial_tank_pre.get("price", 5.80)),
-        step=0.01,
-        key="pre_price_input",
-        help="Valor estimado para integrar corretamente os custos totais da viagem."
-    )
-    st.session_state.initial_tank_pre = {
-        "liters": pre_liters,
-        "type": pre_type,
-        "price": pre_price
-    }
+else:
+    init_final_level = TANK_CAPACITY
 
-with col_refuel:
-    st.markdown("##### 2. Abastecimento na Partida (Posto Olinda)")
-    ref_active = st.session_state.initial_refuel.get("active", False)
-    btn_partida_label = "✅ Abastecimento Ativado" if ref_active else "⛽ Registrar Abastecimento de Partida"
-    
-    if st.button(btn_partida_label, key="btn_initial_refuel", use_container_width=True):
-        st.session_state.initial_refuel["active"] = not ref_active
-        st.rerun()
-        
-    if st.session_state.initial_refuel.get("active", False):
-        init_fuel_type = st.selectbox(
-            "Tipo de Combustível de Partida:",
-            ["comum", "aditivada", "podium"],
-            index=["comum", "aditivada", "podium"].index(st.session_state.initial_refuel.get("type", "comum")),
-            key="init_ref_type",
-            format_func=lambda x: {"comum": "⛽ Gasolina Comum", "aditivada": "✨ Gasolina Aditivada", "podium": "🏎️ Gasolina Podium"}[x]
-        )
-        init_price = st.number_input(
-            "Preço do Litro na Partida (R$):",
-            min_value=0.0,
-            value=float(st.session_state.initial_refuel.get("price", 5.80)),
-            step=0.01,
-            key="init_ref_price"
-        )
-        
-        space_left = max(0.0, TANK_CAPACITY - pre_liters)
-        
-        init_liters = st.number_input(
-            "Quantidade Adicionada (L):",
-            min_value=0.0,
-            max_value=space_left,
-            value=min(float(st.session_state.initial_refuel.get("liters", 0.0)), space_left),
-            step=0.1,
-            key="init_ref_liters",
-            help=f"Espaço disponível restante no tanque: {space_left:.1f} L"
-        )
-        
-        if st.button("⚡ Completar Tanque de Partida", key="fill_initial", help=f"Inserir exatamente {space_left:.1f} Litros"):
-            st.session_state["init_ref_liters"] = round(space_left, 1)
-            st.rerun()
-            
-        st.session_state.initial_refuel = {
-            "active": True,
-            "type": init_fuel_type,
-            "price": init_price,
-            "liters": init_liters
-        }
-    else:
-        st.info("Nenhum abastecimento de partida ativado. O carro sairá apenas com o combustível existente.")
-        st.session_state.initial_refuel["active"] = False
+# Lógica de Dedução Reversa
+tank_before_refuel = max(0.0, init_final_level - init_liters)
+current_tank = init_final_level
+
+# Sincroniza dados com o estado da sessão
+st.session_state.init_refuel = {
+    "liters": init_liters,
+    "type": init_type,
+    "price": init_price,
+    "completed": init_completed,
+    "final_level": init_final_level
+}
+
+# Painel Informativo da Partida
+p_inf1, p_inf2, p_inf3 = st.columns(3)
+p_inf1.metric("Tanque Antes de Abastecer", f"{tank_before_refuel:.1f} L", help="Calculado de forma reversa com base no abastecido")
+p_inf2.metric("Total Abastecido na Partida", f"{init_liters:.1f} L")
+p_inf3.metric("Tanque ao Iniciar Viagem", f"{current_tank:.1f} L")
 
 st.markdown("---")
 
+# Cabeçalhos da Tabela
 head = st.columns([3.5, 1, 1, 1, 1, 1, 1.5])
 head[0].write("**Trajeto**")
 head[1].write("**Distância**")
@@ -246,35 +247,22 @@ head[4].write("**Tanque Final**")
 head[5].write("**Abastecimento**")
 head[6].write("**Gerenciar Trajeto**")
 
-current_tank = float(st.session_state.initial_tank_pre.get("liters", 10.0))
 total_consumed = 0.0
 total_distance = 0.0
 
+# Dicionários para somatório real de despesas
 exact_spent = {"comum": 0.0, "aditivada": 0.0, "podium": 0.0}
 exact_liters = {"comum": 0.0, "aditivada": 0.0, "podium": 0.0}
 
-# Registra os dados do combustível pré-existente
-pre_type = st.session_state.initial_tank_pre.get("type", "comum")
-pre_liters = float(st.session_state.initial_tank_pre.get("liters", 0.0))
-pre_price = float(st.session_state.initial_tank_pre.get("price", 5.80))
-exact_spent[pre_type] += pre_liters * pre_price
-exact_liters[pre_type] += pre_liters
-
-# Registra o abastecimento inicial na partida, se ativo
-if st.session_state.initial_refuel.get("active", False):
-    init_liters = float(st.session_state.initial_refuel.get("liters", 0.0))
-    current_tank = min(TANK_CAPACITY, current_tank + init_liters)
-    
-    init_type = st.session_state.initial_refuel.get("type", "comum")
-    init_price = float(st.session_state.initial_refuel.get("price", 5.80))
-    exact_spent[init_type] += init_liters * init_price
-    exact_liters[init_type] += init_liters
+# Registra os custos do abastecimento inicial de partida no cálculo geral
+exact_spent[init_type] += init_liters * init_price
+exact_liters[init_type] += init_liters
 
 # Loop dinâmico pelas rotas salvas em cache de sessão
 for i, route in enumerate(st.session_state.routes):
     route_id = route['id']
     
-    # Se houve abastecimento marcado no trecho anterior, adiciona o combustível no início deste trecho
+    # Se houve abastecimento marcado no trecho anterior, reabastece o tanque no início deste trecho
     if i > 0:
         prev_route_id = st.session_state.routes[i-1]['id']
         prev_refuel = st.session_state.refuels.get(prev_route_id, {})
@@ -282,6 +270,7 @@ for i, route in enumerate(st.session_state.routes):
             liters_added = float(prev_refuel.get("liters", 0.0))
             current_tank = min(TANK_CAPACITY, current_tank + liters_added)
             
+            # Acumula gastos reais
             fuel_type = prev_refuel.get("type", "comum")
             price_per_liter = float(prev_refuel.get("price", 5.80))
             exact_spent[fuel_type] += liters_added * price_per_liter
@@ -289,6 +278,7 @@ for i, route in enumerate(st.session_state.routes):
 
     cols = st.columns([3.5, 1, 1, 1, 1, 1, 1.5])
     
+    # URL do Google Maps (Personalizado ou Padrão)
     custom_url = route.get('custom_map_url', '').strip()
     if custom_url.startswith("http"):
         map_url = custom_url
@@ -308,18 +298,17 @@ for i, route in enumerate(st.session_state.routes):
         args=(i, route_id)
     )
     
+    # Modo de Edição Alinhado
     if action == "✏️ Alterar":
         col_origin, col_dest, col_map, col_save = cols[0].columns([2.8, 2.8, 3.4, 1.0])
         new_origin = col_origin.text_input("Origem", value=route['origin'], key=f"edit_orig_{route_id}", label_visibility="collapsed")
         new_dest = col_dest.text_input("Destino", value=route['destination'], key=f"edit_dest_{route_id}", label_visibility="collapsed")
         new_map = col_map.text_input("URL do Maps", value=route.get('custom_map_url', ''), key=f"edit_map_{route_id}", placeholder="URL do Maps (Opcional)", label_visibility="collapsed")
-        
-        new_dist = cols[1].number_input("Distância (km)", value=float(route['distance']), key=f"edit_dist_{route_id}", step=1.0, label_visibility="collapsed")
+        new_dist = cols[1].number_input("Distância", value=float(route['distance']), key=f"edit_dist_{route_id}", step=1.0, label_visibility="collapsed")
         
         col_save.button(
             "💾", 
             key=f"save_{route_id}", 
-            help="Confirmar e fechar edição", 
             use_container_width=True,
             on_click=save_route_changes,
             args=(i, route_id)
@@ -328,6 +317,7 @@ for i, route in enumerate(st.session_state.routes):
         cols[0].markdown(f"Saindo de **{route['origin']}** até **{route['destination']}** [📍]({map_url})")
         cols[1].write(f"{route['distance']:.1f} km")
 
+    # Ação de Remoção
     if action == "❌ Remover":
         if cols[0].button("⚠️ Confirmar Exclusão?", key=f"conf_del_{route_id}", use_container_width=True):
             st.session_state.routes.pop(i)
@@ -336,6 +326,7 @@ for i, route in enumerate(st.session_state.routes):
             st.session_state.pop(action_key, None)
             st.rerun()
 
+    # Consumo
     cons = cols[2].number_input(
         "Média", 
         value=float(st.session_state.row_cons.get(route_id, 15.0)), 
@@ -351,6 +342,7 @@ for i, route in enumerate(st.session_state.routes):
     
     cols[3].write(f"{consumed:.1f} L")
     
+    # Nível do tanque na célula
     if current_tank < 0: 
         cols[4].error(f"{current_tank:.1f} L (Secou!)")
     elif current_tank <= 8.0: 
@@ -369,6 +361,7 @@ for i, route in enumerate(st.session_state.routes):
             st.session_state.refuels[route_id] = {"active": False, "type": "comum", "price": 5.80, "liters": 0.0}
         st.rerun()
 
+    # Configuração detalhada do abastecimento do trecho
     if is_active:
         with st.container():
             st.markdown(f"**ℹ️ Configurar Abastecimento em {route['destination']}**")
@@ -402,9 +395,14 @@ for i, route in enumerate(st.session_state.routes):
                 help=f"Espaço vago no tanque: {space_left:.1f} L"
             )
             
-            if ref_col4.button("⚡ Completar Tanque", key=f"fill_{route_id}", help=f"Inserir exatamente {space_left:.1f} Litros"):
-                st.session_state[f"liters_{route_id}"] = round(space_left, 1)
-                st.rerun()
+            # Utiliza callback de forma estrita para evitar o crash de API de estado
+            ref_col4.button(
+                "⚡ Completar Tanque", 
+                key=f"fill_{route_id}", 
+                help=f"Inserir exatamente {space_left:.1f} Litros",
+                on_click=fill_tank_callback,
+                args=(route_id, space_left)
+            )
                 
             st.session_state.refuels[route_id] = {
                 "active": True,
@@ -413,6 +411,7 @@ for i, route in enumerate(st.session_state.routes):
                 "liters": liters
             }
 
+# Processa o abastecimento do último trecho (caso exista) para o resumo final
 if len(st.session_state.routes) > 0:
     last_route_id = st.session_state.routes[-1]['id']
     last_refuel = st.session_state.refuels.get(last_route_id, {})
@@ -425,10 +424,11 @@ if len(st.session_state.routes) > 0:
 
 st.markdown("---")
 
+# Resumo Financeiro Real
 st.subheader("📊 Resumo Geral e Financeiro da Viagem")
 r_col1, r_col2, r_col3, r_col4, r_col5 = st.columns(5)
 r_col1.metric("Distância Total", f"{total_distance:.1f} km")
-r_col2.metric("Consumo Estimado", f"{total_consumed:.1f} L")
+r_col2.metric("Consumo Total Estimado", f"{total_consumed:.1f} L")
 
 total_paid = sum(exact_spent.values())
 r_col3.metric("Custo em Comum", f"R$ {exact_spent['comum']:.2f}", f"{exact_liters['comum']:.1f} L")
