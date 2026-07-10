@@ -10,20 +10,20 @@ st.set_page_config(page_title="Planejador Viagem - Férias 2026", page_icon="�
 SAVE_FILE = "simulacao_salva.json"
 TANK_CAPACITY = 49.0
 
-# Dados de Viagem Padrão (Originais)
+# Dados de Viagem Padrão (Atualizados)
 INITIAL_ROUTES = [
     {'origin': 'Olinda/PE', 'destination': 'Bezerros/PE', 'distance': 123.0},
-    {'origin': 'Bezerros/PE', 'destination': 'Santana do Ipanema/AL', 'distance': 235.0},
-    {'origin': 'Santana do Ipanema/AL', 'destination': 'Hotel Pedra do Sino (Piranhas)', 'distance': 88.0},
+    {'origin': 'Bezerros/PE', 'destination': 'Garanhuns/PE', 'distance': 125.0},
+    {'origin': 'Garanhuns/PE', 'destination': 'Hotel Pedra do Sino (Piranhas)', 'distance': 227.0},
+    {'origin': 'Hotel Pedra do Sino', 'destination': 'Casa Rota do Cangaço', 'distance': 3.5},
+    {'origin': 'Casa Rota do Cangaço', 'destination': 'Hotel Pedra do Sino', 'distance': 3.5},    
     {'origin': 'Hotel Pedra do Sino', 'destination': 'Restaurante Karrancas', 'distance': 18.4},
     {'origin': 'Restaurante Karrancas', 'destination': 'Hotel Pedra do Sino', 'distance': 18.4},
-    {'origin': 'Hotel Pedra do Sino', 'destination': 'Casa Rota do Cangaço', 'distance': 4.0},
-    {'origin': 'Casa Rota do Cangaço', 'destination': 'Hotel Pedra do Sino', 'distance': 4.0},
-    {'origin': 'Hotel Pedra do Sino', 'destination': 'Usina Hidrelétrica de Xingó', 'distance': 8.3},
-    {'origin': 'Usina Hidrelétrica de Xingó', 'destination': 'Hotel Pedra do Sino', 'distance': 8.3},
-    {'origin': 'Hotel Pedra do Sino', 'destination': 'Arapiraca/AL', 'distance': 145.0},
-    {'origin': 'Arapiraca/AL', 'destination': 'Hotel Sete Coqueiros (Maceió)', 'distance': 129.0},
-    {'origin': 'Hotel Sete Coqueiros', 'destination': 'Bezerros/PE', 'distance': 243.0}
+    {'origin': 'Hotel Pedra do Sino', 'destination': 'Usina Hidrelétrica de Xingó', 'distance': 7.3},
+    {'origin': 'Usina Hidrelétrica de Xingó', 'destination': 'Hotel Pedra do Sino', 'distance': 7.3},
+    {'origin': 'Hotel Pedra do Sino', 'destination': 'Hotel Sete Coqueiros (Maceió)/AL', 'distance': 275.0},
+    {'origin': 'Hotel Sete Coqueiros', 'destination': 'Bezerros/PE', 'distance': 220.0},
+    {'origin': 'Bezerros/PE', 'destination': 'Olinda/PE', 'distance': 123.0}
 ]
 
 def load_data():
@@ -46,9 +46,7 @@ def load_data():
                     data["init_refuel"] = {
                         "liters": 0.0,
                         "type": "comum",
-                        "price": 5.80,
-                        "completed": True,
-                        "final_level": 49.0
+                        "price": 5.80
                     }
                 return data
         except:
@@ -65,9 +63,7 @@ def load_data():
         "init_refuel": {
             "liters": 0.0,
             "type": "comum",
-            "price": 5.80,
-            "completed": True,
-            "final_level": 49.0
+            "price": 5.80
         }
     }
 
@@ -125,10 +121,6 @@ def fill_tank_callback(route_id, space):
     """Callback seguro para o botão de completar o tanque em paradas intermediárias."""
     st.session_state[f"liters_{route_id}"] = round(space, 1)
 
-def fill_initial_tank_callback(space):
-    """Callback seguro para o botão de completar o tanque de partida."""
-    st.session_state["init_ref_liters"] = round(space, 1)
-
 
 # --- INICIALIZAÇÃO DOS ESTADOS ---
 saved = load_data()
@@ -136,7 +128,7 @@ if 'refuels' not in st.session_state: st.session_state.refuels = saved.get("refu
 if 'row_cons' not in st.session_state: st.session_state.row_cons = saved.get("row_cons", {})
 if 'routes' not in st.session_state: st.session_state.routes = saved.get("routes", [])
 if 'init_refuel' not in st.session_state: st.session_state.init_refuel = saved.get("init_refuel", {
-    "liters": 0.0, "type": "comum", "price": 5.80, "completed": True, "final_level": 49.0
+    "liters": 0.0, "type": "comum", "price": 5.80
 })
 
 st.title("🚗 Planejador de Viagem - Férias 2026")
@@ -152,7 +144,7 @@ with col2:
         st.session_state.row_cons = {}
         st.session_state.refuels = {}
         st.session_state.init_refuel = {
-            "liters": 0.0, "type": "comum", "price": 5.80, "completed": True, "final_level": 49.0
+            "liters": 0.0, "type": "comum", "price": 5.80
         }
         
         keys_to_clear = [k for k in st.session_state.keys() if k.startswith("action_") or k.startswith("init_")]
@@ -163,11 +155,11 @@ with col2:
 
 st.markdown("---")
 
-# Seção de Partida Inteligente (Dedução Reversa)
+# Seção de Partida Inteligente (Dedução Reversa do Tanque Inicial)
 st.subheader("⛽ Abastecimento de Partida (Olinda/PE)")
-st.info("💡 Insira quanto combustível você colocou na partida. O sistema calculará de forma reversa o combustível que você já tinha no tanque!")
+st.info("💡 Digite apenas a quantidade que você colocou na bomba de combustível ao sair de Olinda. O sistema deduzirá quanto já havia no tanque!")
 
-partida_col1, partida_col2, partida_col3, partida_col4 = st.columns(4)
+partida_col1, partida_col2, partida_col3 = st.columns(3)
 
 # Quantidade Abastecida na bomba
 init_liters = partida_col1.number_input(
@@ -179,7 +171,7 @@ init_liters = partida_col1.number_input(
     key="init_ref_liters"
 )
 
-# Tipo de combustível e Preço pago
+# Tipo de combustível
 init_type = partida_col2.selectbox(
     "Combustível de Partida",
     ["comum", "aditivada", "podium"],
@@ -188,6 +180,7 @@ init_type = partida_col2.selectbox(
     format_func=lambda x: {"comum": "⛽ Gasolina Comum", "aditivada": "✨ Gasolina Aditivada", "podium": "🏎️ Gasolina Podium"}[x]
 )
 
+# Preço pago por litro
 init_price = partida_col3.number_input(
     "Preço por Litro (R$)",
     min_value=0.0,
@@ -196,44 +189,23 @@ init_price = partida_col3.number_input(
     key="init_ref_price"
 )
 
-# Estado final do tanque após o abastecimento
-init_completed = partida_col4.checkbox(
-    "Completou o Tanque (49L)?",
-    value=bool(st.session_state.init_refuel.get("completed", True)),
-    key="init_ref_completed"
-)
-
-# Se não completou, permite definir o nível final alcançado
-if not init_completed:
-    init_final_level = partida_col4.number_input(
-        "Nível Final do Tanque (L)",
-        min_value=init_liters,
-        max_value=TANK_CAPACITY,
-        value=float(st.session_state.init_refuel.get("final_level", 49.0)),
-        step=1.0,
-        key="init_ref_final_level"
-    )
-else:
-    init_final_level = TANK_CAPACITY
-
-# Lógica de Dedução Reversa
-tank_before_refuel = max(0.0, init_final_level - init_liters)
-current_tank = init_final_level
+# Lógica de Dedução Reversa da Partida
+# Como completamos o tanque até 49L, o que já estava lá é a diferença
+tank_before_refuel = max(0.0, TANK_CAPACITY - init_liters)
+current_tank = TANK_CAPACITY
 
 # Sincroniza dados com o estado da sessão
 st.session_state.init_refuel = {
     "liters": init_liters,
     "type": init_type,
-    "price": init_price,
-    "completed": init_completed,
-    "final_level": init_final_level
+    "price": init_price
 }
 
 # Painel Informativo da Partida
 p_inf1, p_inf2, p_inf3 = st.columns(3)
-p_inf1.metric("Tanque Antes de Abastecer", f"{tank_before_refuel:.1f} L", help="Calculado de forma reversa com base no abastecido")
-p_inf2.metric("Total Abastecido na Partida", f"{init_liters:.1f} L")
-p_inf3.metric("Tanque ao Iniciar Viagem", f"{current_tank:.1f} L")
+p_inf1.metric("Existente no Tanque (Antes)", f"{tank_before_refuel:.1f} L", help="Calculado subtraindo o abastecido da capacidade total (49L)")
+p_inf2.metric("Total Abastecido (Bomba)", f"{init_liters:.1f} L")
+p_inf3.metric("Tanque de Saída (Olinda)", f"{current_tank:.1f} L")
 
 st.markdown("---")
 
@@ -392,8 +364,20 @@ for i, route in enumerate(st.session_state.routes):
                 value=float(refuel_info.get("liters", 0.0)),
                 step=0.1,
                 key=f"liters_{route_id}",
-                help=f"Espaço vago no tanque: {space_left:.1f} L"
+                help=f"Litros estimados para encher: {space_left:.1f} L"
             )
+            
+            # Dedução reversa para o trecho intermediário
+            tank_before_intermediate_refuel = max(0.0, TANK_CAPACITY - liters)
+            
+            # Mostra o cálculo reverso e a discrepância para o usuário no próprio painel
+            ref_col1.write(f"📊 **Combustível real no tanque antes de parar:** {tank_before_intermediate_refuel:.1f} L")
+            discrepancy = tank_before_intermediate_refuel - current_tank
+            if abs(discrepancy) > 0.1:
+                if discrepancy > 0:
+                    ref_col2.info(f"💡 Consumiu **{discrepancy:.1f} L a MENOS** do que o planejado.")
+                else:
+                    ref_col2.warning(f"⚠️ Consumiu **{abs(discrepancy):.1f} L a MAIS** do que o planejado.")
             
             # Utiliza callback de forma estrita para evitar o crash de API de estado
             ref_col4.button(
